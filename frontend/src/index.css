@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: #F1EBDD;
+    color: #252824;
+  }
+
+  body {
+    @apply bg-parchment text-olive antialiased;
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: "Manrope", "Inter", sans-serif;
+    letter-spacing: -0.015em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"].oxide-slider {
+  accent-color: #B85C3B;
+}
+
+@media print {
+  body {
+    background-color: #FFFFFF !important;
+    color: #252824 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

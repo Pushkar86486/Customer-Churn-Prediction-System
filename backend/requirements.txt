@@ -1,0 +1,15 @@
+# Web API & Validation
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+pydantic-settings==2.8.1
+
+# Machine Learning Inference (pinned for existing .pkl compatibility)
+# Existing model & scaler artifacts were serialized with scikit-learn 1.7.2 & NumPy 2.x
+scikit-learn==1.7.2
+numpy==2.2.6
+pandas==2.2.3
+joblib==1.5.0
+
+# Testing
+httpx==0.28.1
+pytest==8.3.5
