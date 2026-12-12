@@ -106,27 +106,27 @@ The existing model and preprocessing artifacts will be retained during the full-
 The intended full-stack application will follow this architecture:
 
 ```text
-             USER
-               |
-               v
-       REACT FRONTEND
-               |
-               v
-          FASTAPI
-           BACKEND
-               |
-       +-------+-------+
-       |               |
-       v               v
-  ML MODEL         SUPABASE
-  (.pkl files)     DATABASE
-       |               |
-       v               v
-  PREDICTION       PREDICTION
-    RESULT          HISTORY
-       |
-       v
-  FRONTEND DISPLAY
+                  USER
+                    |
+                    v
+             REACT FRONTEND
+                    |
+                    v
+               FASTAPI
+                BACKEND
+                    |
+            +-------+-------+
+            |               |
+            v               v
+         ML MODEL        SUPABASE
+        (.pkl files)     DATABASE
+            |               |
+            v               v
+        PREDICTION      PREDICTION
+          RESULT         HISTORY
+            |
+            v
+       FRONTEND DISPLAY
 ```
 
 ## Project Structure
@@ -254,7 +254,7 @@ The system can help telecommunications businesses:
 
 ## Repository
 
-**GitHub:** https://github.com/Pushkar86486/Customer-Churn-Prediction-System
+**GitHub:** [Customer Churn Prediction System](https://github.com/Pushkar86486/Customer-Churn-Prediction-System)
 
 ## Author
 
