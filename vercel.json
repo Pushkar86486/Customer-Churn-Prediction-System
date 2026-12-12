@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "includeFiles": "{customer_churn_model.pkl,scaler.pkl,model_columns.pkl,backend/app/**,backend/data/**}",
+      "excludeFiles": "{frontend/**,.venv/**,**/node_modules/**,backend/tests/**,**/.pytest_cache/**,**/__pycache__/**,screenshots/**,*.ipynb,*.pdf,app.py,render.yaml,requirements.txt,README.md}"
+    }
+  }
+}
