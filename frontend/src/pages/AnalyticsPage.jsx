@@ -3,6 +3,7 @@ import { Download, Printer, RefreshCw } from "lucide-react";
 import { DemoSessionCharts } from "../components/analytics/DemoSessionCharts";
 import { EdaBenchmarksCharts } from "../components/analytics/EdaBenchmarksCharts";
 import { ModelComparisonChart } from "../components/analytics/ModelComparisonChart";
+import { PortfolioAnalyticsCharts } from "../components/analytics/PortfolioAnalyticsCharts";
 import { DataSourceBadge } from "../components/common/DataSourceBadge";
 import { api } from "../services/api";
 import {
@@ -63,13 +64,19 @@ export function AnalyticsPage() {
   const { eda_baseline, portfolio_breakdown, model_comparison } = analytics;
 
   return (
-    <div className="space-y-8">
-      {/* Report Controls Bar */}
+    <div className="space-y-10">
+      {/* Report Controls & Provenance Header */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stoneborder bg-linen px-5 py-3.5 shadow-editorial">
         <p className="text-xs text-mutedink">
-          Strictly separates <strong className="text-olive">7,043-customer EDA benchmarks</strong> from{" "}
-          <strong className="text-olive">12 dummy portfolio records</strong> and your{" "}
-          <strong className="text-olive">browser session history</strong>.
+          Separates{" "}
+          <strong className="text-olive">
+            {portfolio_breakdown.total_customers} synthetic ML-scored profiles
+          </strong>{" "}
+          from{" "}
+          <strong className="text-olive">
+            {eda_baseline.total_customers.toLocaleString()}-customer dataset EDA benchmarks
+          </strong>{" "}
+          and your <strong className="text-olive">browser session history</strong>.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -92,15 +99,31 @@ export function AnalyticsPage() {
         </div>
       </div>
 
-      {/* Section 1: Model Evaluation & Key EDA Findings */}
+      {/* Section 1: Synthetic Demo Portfolio Analytics (150 Model-Scored Profiles) */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stoneborder pb-2.5">
           <div>
             <h2 className="font-display text-base font-bold text-olive">
-              1. Model Evaluation &amp; Benchmark Insights
+              1. Synthetic Demo Portfolio Analytics ({portfolio_breakdown.total_customers} Model-Scored Customers)
             </h2>
             <p className="text-xs text-mutedink">
-              Verified holdout evaluation (1,409 test rows) and executive EDA summary
+              All 9 charts below are computed directly from the 150 synthetic profiles scored by the original Logistic Regression model
+            </p>
+          </div>
+          <DataSourceBadge variant="demo" />
+        </div>
+        <PortfolioAnalyticsCharts portfolioBreakdown={portfolio_breakdown} />
+      </section>
+
+      {/* Section 2: Original Dataset Benchmarks & Model Comparison */}
+      <section className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stoneborder pb-2.5">
+          <div>
+            <h2 className="font-display text-base font-bold text-olive">
+              2. Original Dataset &amp; Model Benchmarks ({eda_baseline.total_customers.toLocaleString()} Telecom Records)
+            </h2>
+            <p className="text-xs text-mutedink">
+              Verified holdout evaluation (79.42% accuracy) and historical EDA churn patterns
             </p>
           </div>
           <DataSourceBadge variant="eda" />
@@ -112,7 +135,7 @@ export function AnalyticsPage() {
               Notebook Model Accuracy Comparison
             </h3>
             <p className="mt-0.5 text-xs text-mutedink">
-              Logistic Regression achieved 79.42% test accuracy and was selected for deployment
+              Logistic Regression achieved 79.42% test accuracy (1,409 holdout rows) and was selected for production
             </p>
             <div className="mt-3">
               <ModelComparisonChart models={model_comparison} />
@@ -124,7 +147,7 @@ export function AnalyticsPage() {
               Executive Dataset Findings ({eda_baseline.total_customers.toLocaleString()} Customers)
             </h3>
             <p className="mt-0.5 text-xs text-mutedink">
-              Baseline churn rate:{" "}
+              Original dataset churn rate:{" "}
               <span className="tabular-nums font-semibold text-olive">
                 {eda_baseline.overall_churn_rate_pct}%
               </span>{" "}
@@ -145,44 +168,24 @@ export function AnalyticsPage() {
             </div>
           </div>
         </div>
-      </section>
 
-      {/* Section 2: Dataset EDA Segment Charts */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stoneborder pb-2.5">
-          <div>
-            <h2 className="font-display text-base font-bold text-olive">
-              2. Original Dataset Churn Patterns (EDA Report)
-            </h2>
-            <p className="text-xs text-mutedink">
-              Historical churn rates across contract, internet tier, and payment channel
-            </p>
-          </div>
-          <DataSourceBadge variant="eda" />
-        </div>
         <EdaBenchmarksCharts eda={eda_baseline} />
       </section>
 
-      {/* Section 3: Demo Portfolio vs. Live Browser Session */}
+      {/* Section 3: Live Browser Prediction Session */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stoneborder pb-2.5">
           <div>
             <h2 className="font-display text-base font-bold text-olive">
-              3. Demo Portfolio &amp; Current Prediction Session
+              3. Live Prediction Session (Browser localStorage)
             </h2>
             <p className="text-xs text-mutedink">
-              Live ML scores across dummy profiles alongside your browser-saved runs
+              Aggregated strictly from user-submitted predictions stored in your browser
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <DataSourceBadge variant="demo" />
-            <DataSourceBadge variant="local" />
-          </div>
+          <DataSourceBadge variant="local" />
         </div>
-        <DemoSessionCharts
-          portfolioBreakdown={portfolio_breakdown}
-          sessionStats={sessionStats}
-        />
+        <DemoSessionCharts sessionStats={sessionStats} />
       </section>
     </div>
   );

@@ -3,7 +3,8 @@
 from collections import defaultdict
 import json
 from pathlib import Path
-from typing import Dict, List
+from threading import Lock
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.ml.predictor import ChurnPredictor
 from app.schemas.churn import (
@@ -52,12 +53,34 @@ MODEL_COMPARISON = [
     {"model": "Decision Tree", "accuracy_pct": 71.75, "selected": False, "precision_churn": 0.47, "recall_churn": 0.47},
 ]
 
+RISK_ORDER = ("Low", "Medium", "High")
+CONTRACT_ORDER = ("Monthly", "One year", "Two year")
+INTERNET_ORDER = ("Fiber optic", "DSL", "No")
+PAYMENT_ORDER = ("Manual", "Bank transfer (automatic)", "Credit card (automatic)")
+TENURE_GROUPS: List[Tuple[str, int, int]] = [
+    ("0–6 mo", 0, 6),
+    ("7–12 mo", 7, 12),
+    ("13–24 mo", 13, 24),
+    ("25–48 mo", 25, 48),
+    ("49–72 mo", 49, 120),
+]
+
+
+def classify_tenure_group(tenure: int) -> str:
+    for label, low, high in TENURE_GROUPS:
+        if low <= tenure <= high:
+            return label
+    return "49–72 mo"
+
 
 class DemoPortfolioService:
-    """Loads dummy_customers.json and scores records with the real Logistic Regression model."""
+    """Loads dummy_customers.json, scores via ChurnPredictor, and caches isolated copies."""
 
     def __init__(self, data_dir: Path) -> None:
         self.dummy_customers_path = data_dir / "dummy_customers.json"
+        self._lock = Lock()
+        self._cache_key: Optional[Tuple[int, int, int]] = None
+        self._cached_records: List[DashboardCustomerRecord] = []
 
     def get_scored_dummy_customers(
         self, predictor: ChurnPredictor
@@ -65,27 +88,93 @@ class DemoPortfolioService:
         if not self.dummy_customers_path.exists():
             return []
 
-        raw_records = json.loads(self.dummy_customers_path.read_text(encoding="utf-8"))
-        scored: List[DashboardCustomerRecord] = []
-        for item in raw_records:
-            churn_input = ChurnInput(**item["input_data"])
-            result = predictor.predict(churn_input, source="demo_seed")
-            scored.append(
-                DashboardCustomerRecord(
-                    id=item["id"],
-                    customer_code=item["customer_code"],
-                    customer_name=item["customer_name"],
-                    segment=item["segment"],
-                    input_data=churn_input,
-                    churn_probability=result.churn_probability,
-                    churn_probability_pct=result.churn_probability_pct,
-                    predicted_churn=result.predicted_churn,
-                    prediction_label=result.prediction_label,
-                    confidence_pct=result.confidence_pct,
-                    risk_level=result.risk_level,
+        stat = self.dummy_customers_path.stat()
+        key = (stat.st_mtime_ns, stat.st_size, id(predictor))
+
+        with self._lock:
+            if self._cache_key == key and self._cached_records:
+                return [item.model_copy(deep=True) for item in self._cached_records]
+
+            raw_records = json.loads(
+                self.dummy_customers_path.read_text(encoding="utf-8")
+            )
+            scored: List[DashboardCustomerRecord] = []
+            for item in raw_records:
+                churn_input = ChurnInput(**item["input_data"])
+                result = predictor.predict(churn_input, source="demo_seed")
+                scored.append(
+                    DashboardCustomerRecord(
+                        id=item["id"],
+                        customer_code=item["customer_code"],
+                        customer_name=item["customer_name"],
+                        segment=item["segment"],
+                        input_data=churn_input,
+                        churn_probability=result.churn_probability,
+                        stay_probability=result.stay_probability,
+                        churn_probability_pct=result.churn_probability_pct,
+                        predicted_churn=result.predicted_churn,
+                        prediction_label=result.prediction_label,
+                        confidence_pct=result.confidence_pct,
+                        risk_level=result.risk_level,
+                    )
+                )
+
+            self._cached_records = scored
+            self._cache_key = key
+            return [item.model_copy(deep=True) for item in scored]
+
+    @staticmethod
+    def _group_records(
+        records: Sequence[DashboardCustomerRecord],
+        key_fn: Callable[[DashboardCustomerRecord], str],
+        ordered_labels: Optional[Sequence[str]] = None,
+    ) -> List[BreakdownItem]:
+        portfolio_total = len(records)
+        buckets: Dict[str, List[DashboardCustomerRecord]] = defaultdict(list)
+        for rec in records:
+            buckets[key_fn(rec)].append(rec)
+
+        labels: List[str] = (
+            list(ordered_labels)
+            if ordered_labels is not None
+            else sorted(buckets.keys(), key=lambda k: len(buckets[k]), reverse=True)
+        )
+        # Include any unexpected labels after ordered ones
+        for key in buckets:
+            if key not in labels:
+                labels.append(key)
+
+        items: List[BreakdownItem] = []
+        for label in labels:
+            group = buckets.get(label, [])
+            total = len(group)
+            if total == 0:
+                items.append(
+                    BreakdownItem(
+                        label=label,
+                        total=0,
+                        share_pct=0.0,
+                        churn_count=0,
+                        churn_rate_pct=0.0,
+                        avg_probability_pct=0.0,
+                    )
+                )
+                continue
+
+            churn_count = sum(1 for g in group if g.predicted_churn)
+            avg_prob = sum(g.churn_probability_pct for g in group) / total
+            share = (total / portfolio_total) * 100.0 if portfolio_total else 0.0
+            items.append(
+                BreakdownItem(
+                    label=label,
+                    total=total,
+                    share_pct=round(share, 2),
+                    churn_count=churn_count,
+                    churn_rate_pct=round((churn_count / total) * 100.0, 2),
+                    avg_probability_pct=round(avg_prob, 2),
                 )
             )
-        return scored
+        return items
 
     def build_dashboard(self, predictor: ChurnPredictor) -> DashboardResponse:
         customers = self.get_scored_dummy_customers(predictor)
@@ -107,49 +196,76 @@ class DemoPortfolioService:
             medium_risk_count=sum(1 for c in customers if c.risk_level == "Medium"),
             low_risk_count=sum(1 for c in customers if c.risk_level == "Low"),
         )
+        contract_breakdown = self._group_records(
+            customers, lambda c: c.input_data.contract, CONTRACT_ORDER
+        )
+        tenure_breakdown = self._group_records(
+            customers,
+            lambda c: classify_tenure_group(c.input_data.tenure),
+            [label for label, _, _ in TENURE_GROUPS],
+        )
+
         return DashboardResponse(
             summary=summary,
             model_info=predictor.get_model_info(),
+            contract_breakdown=contract_breakdown,
+            tenure_breakdown=tenure_breakdown,
             dummy_customers=customers,
         )
 
-    @staticmethod
-    def _group_records(
-        records: List[DashboardCustomerRecord], key_fn
-    ) -> List[dict]:
-        buckets: Dict[str, List[DashboardCustomerRecord]] = defaultdict(list)
-        for rec in records:
-            buckets[key_fn(rec)].append(rec)
-
-        items: List[dict] = []
-        for label, group in buckets.items():
-            total = len(group)
-            churn_count = sum(1 for g in group if g.predicted_churn)
-            avg_prob = sum(g.churn_probability_pct for g in group) / total
-            items.append(
-                BreakdownItem(
-                    label=label,
-                    total=total,
-                    churn_count=churn_count,
-                    churn_rate_pct=round((churn_count / total) * 100.0, 2),
-                    avg_probability_pct=round(avg_prob, 2),
-                ).model_dump()
-            )
-        items.sort(key=lambda x: x["total"], reverse=True)
-        return items
-
     def build_analytics(self, predictor: ChurnPredictor) -> AnalyticsResponse:
         customers = self.get_scored_dummy_customers(predictor)
+        charges_vs_probability = [
+            {
+                "customer_code": c.customer_code,
+                "customer_name": c.customer_name,
+                "monthly_charges": c.input_data.monthly_charges,
+                "total_charges": c.input_data.total_charges,
+                "tenure": c.input_data.tenure,
+                "churn_probability_pct": c.churn_probability_pct,
+                "predicted_churn": c.predicted_churn,
+                "risk_level": c.risk_level,
+                "contract": c.input_data.contract,
+                "internet_service": c.input_data.internet_service,
+            }
+            for c in customers
+        ]
+
         portfolio_breakdown = {
             "total_customers": len(customers),
-            "by_risk_level": self._group_records(customers, lambda c: c.risk_level),
-            "by_contract": self._group_records(customers, lambda c: c.input_data.contract),
-            "by_internet_service": self._group_records(
-                customers, lambda c: c.input_data.internet_service
-            ),
-            "by_payment_method": self._group_records(
-                customers, lambda c: c.input_data.payment_method
-            ),
+            "by_risk_level": [
+                item.model_dump()
+                for item in self._group_records(
+                    customers, lambda c: c.risk_level, RISK_ORDER
+                )
+            ],
+            "by_contract": [
+                item.model_dump()
+                for item in self._group_records(
+                    customers, lambda c: c.input_data.contract, CONTRACT_ORDER
+                )
+            ],
+            "by_tenure_group": [
+                item.model_dump()
+                for item in self._group_records(
+                    customers,
+                    lambda c: classify_tenure_group(c.input_data.tenure),
+                    [label for label, _, _ in TENURE_GROUPS],
+                )
+            ],
+            "by_internet_service": [
+                item.model_dump()
+                for item in self._group_records(
+                    customers, lambda c: c.input_data.internet_service, INTERNET_ORDER
+                )
+            ],
+            "by_payment_method": [
+                item.model_dump()
+                for item in self._group_records(
+                    customers, lambda c: c.input_data.payment_method, PAYMENT_ORDER
+                )
+            ],
+            "charges_vs_probability": charges_vs_probability,
         }
         return AnalyticsResponse(
             eda_baseline=EDA_BASELINE,

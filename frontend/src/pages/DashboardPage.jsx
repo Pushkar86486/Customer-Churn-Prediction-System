@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Activity,
   AlertTriangle,
-  Award,
   Cpu,
-  History,
+  Percent,
   RefreshCw,
   Users,
 } from "lucide-react";
@@ -12,8 +12,10 @@ import { api } from "../services/api";
 import { computeSessionStats, getPredictionHistory } from "../services/historyStorage";
 import { DataSourceBadge } from "../components/common/DataSourceBadge";
 import { KpiCard } from "../components/common/KpiCard";
+import { ContractAnalysisChart } from "../components/dashboard/ContractAnalysisChart";
 import { PortfolioTable } from "../components/dashboard/PortfolioTable";
 import { RiskDistributionChart } from "../components/dashboard/RiskDistributionChart";
+import { TenureAnalysisChart } from "../components/dashboard/TenureAnalysisChart";
 
 export function DashboardPage() {
   const [dashboard, setDashboard] = useState(null);
@@ -83,17 +85,30 @@ export function DashboardPage() {
     );
   }
 
-  const { summary, model_info, dummy_customers } = dashboard;
+  const {
+    summary,
+    model_info,
+    contract_breakdown,
+    tenure_breakdown,
+    dummy_customers,
+  } = dashboard;
 
   return (
     <div className="space-y-6">
-      {/* Executive Provenance Bar */}
+      {/* Executive Data Provenance Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stoneborder bg-linen px-5 py-3.5 shadow-editorial">
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-mutedink">
           <DataSourceBadge variant="demo" />
           <span>
-            Portfolio KPIs and customer rows use <strong className="text-olive">dummy demonstration records</strong> scored live by{" "}
-            <code className="rounded bg-parchment px-1 py-0.5 text-olive">customer_churn_model.pkl</code>.
+            Portfolio KPIs &amp; charts reflect{" "}
+            <strong className="text-olive">
+              {summary.total_portfolio_customers} synthetic profiles
+            </strong>{" "}
+            scored live by{" "}
+            <code className="rounded bg-parchment px-1 py-0.5 text-olive">
+              customer_churn_model.pkl
+            </code>
+            .
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -102,52 +117,48 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* KPI Grid */}
+      {/* 4 Portfolio KPI Cards (from 150 scored synthetic customers) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
-          title="Demo Portfolio Churn Rate"
-          value={`${summary.portfolio_churn_rate_pct}%`}
-          subtitle={`${summary.portfolio_predicted_churn} of ${summary.total_portfolio_customers} dummy records predicted churn`}
+          title="Total Portfolio Customers"
+          value={summary.total_portfolio_customers}
+          subtitle="Synthetic demo records scored by ML"
           icon={Users}
+          accent="olive"
+        />
+        <KpiCard
+          title="Predicted Churn Customers"
+          value={summary.portfolio_predicted_churn}
+          subtitle={`${summary.total_portfolio_customers - summary.portfolio_predicted_churn} predicted stay (≥50% threshold)`}
+          icon={AlertTriangle}
           accent="oxide"
         />
         <KpiCard
-          title="High-Risk Accounts"
-          value={summary.high_risk_count}
-          subtitle={`${summary.medium_risk_count} medium · ${summary.low_risk_count} low risk`}
-          icon={AlertTriangle}
+          title="Portfolio Predicted Churn Rate"
+          value={`${summary.portfolio_churn_rate_pct}%`}
+          subtitle={`${summary.high_risk_count} high · ${summary.medium_risk_count} medium · ${summary.low_risk_count} low`}
+          icon={Activity}
           accent="gold"
         />
         <KpiCard
-          title="Verified Model Accuracy"
-          value={`${model_info.verified_test_accuracy_pct}%`}
-          subtitle={`Logistic Regression · ${model_info.dataset_customers.toLocaleString()} dataset benchmark`}
-          icon={Award}
+          title="Average Churn Probability"
+          value={`${summary.portfolio_avg_probability_pct}%`}
+          subtitle="Mean Logistic Regression risk score"
+          icon={Percent}
           accent="sage"
-        />
-        <KpiCard
-          title="Session Predictions"
-          value={sessionStats.total}
-          subtitle={
-            sessionStats.total > 0
-              ? `${sessionStats.churnCount} churn · Avg risk ${sessionStats.avgProbabilityPct}%`
-              : "Run Predict Churn to record live tests"
-          }
-          icon={History}
-          accent="olive"
         />
       </div>
 
-      {/* Chart + Model Intelligence Dossier */}
+      {/* Row 2: Risk Distribution + Model Benchmark & Session Separation */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="rounded-lg border border-stoneborder bg-linen p-5 shadow-editorial lg:col-span-2">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-base font-bold text-olive">
-                Portfolio Churn Risk Distribution
+                Portfolio Risk Distribution
               </h2>
               <p className="text-xs text-mutedink">
-                ML-scored demonstration portfolio segmented by 40% and 70% probability thresholds
+                Customer counts &amp; shares across Low (&lt;40%), Medium (40–69.9%), and High (≥70%) risk tiers
               </p>
             </div>
             <DataSourceBadge variant="demo" />
@@ -161,7 +172,7 @@ export function DashboardPage() {
               <div className="flex items-center gap-2">
                 <Cpu className="h-4 w-4 text-oxide" />
                 <h2 className="font-display text-base font-bold text-olive">
-                  Model Benchmark
+                  Original Model &amp; Session
                 </h2>
               </div>
               <span className="rounded bg-olive px-2 py-0.5 text-[11px] font-semibold text-gold">
@@ -171,31 +182,32 @@ export function DashboardPage() {
 
             <dl className="mt-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between border-b border-stoneborder/60 pb-2">
-                <dt className="text-mutedink">Algorithm</dt>
+                <dt className="text-mutedink">Trained Model</dt>
                 <dd className="font-semibold text-olive">{model_info.algorithm}</dd>
               </div>
               <div className="flex items-center justify-between border-b border-stoneborder/60 pb-2">
-                <dt className="text-mutedink">Dataset Baseline Churn</dt>
+                <dt className="text-mutedink">Original Dataset Benchmark</dt>
                 <dd className="tabular-nums font-medium text-olive">
-                  {model_info.dataset_churn_rate_pct}% ({model_info.dataset_customers.toLocaleString()} rows)
+                  {model_info.dataset_churn_rate_pct}% churn ({model_info.dataset_customers.toLocaleString()} rows)
                 </dd>
               </div>
               <div className="flex items-center justify-between border-b border-stoneborder/60 pb-2">
-                <dt className="text-mutedink">Session Avg Probability</dt>
-                <dd className="tabular-nums font-medium text-olive">
-                  {sessionStats.total > 0 ? `${sessionStats.avgProbabilityPct}%` : "No session runs yet"}
+                <dt className="text-mutedink">Verified Test Accuracy</dt>
+                <dd className="tabular-nums font-semibold text-sage-deep">
+                  {model_info.verified_test_accuracy_pct}%
                 </dd>
               </div>
               <div className="flex items-center justify-between border-b border-stoneborder/60 pb-2">
-                <dt className="text-mutedink">Feature Pipeline</dt>
+                <dt className="text-mutedink">User Session (localStorage)</dt>
                 <dd className="tabular-nums font-medium text-olive">
-                  {model_info.num_raw_inputs} inputs → {model_info.num_model_features} scaled
+                  {sessionStats.total} predictions
+                  {sessionStats.total > 0 ? ` (${sessionStats.avgProbabilityPct}% avg)` : ""}
                 </dd>
               </div>
               <div className="flex items-center justify-between">
-                <dt className="text-mutedink">Binary Classification Cut</dt>
+                <dt className="text-mutedink">Feature Space</dt>
                 <dd className="tabular-nums font-medium text-olive">
-                  {model_info.binary_threshold_pct}%
+                  {model_info.num_raw_inputs} inputs → {model_info.num_model_features} encoded
                 </dd>
               </div>
             </dl>
@@ -206,19 +218,52 @@ export function DashboardPage() {
               to="/predict"
               className="flex-1 rounded-md bg-oxide px-3 py-2 text-center text-xs font-semibold text-linen transition-colors hover:bg-oxide-hover"
             >
-              Evaluate Customer
+              Predict Churn
             </Link>
             <Link
               to="/analytics"
               className="flex-1 rounded-md border border-stoneborder bg-parchment/60 px-3 py-2 text-center text-xs font-semibold text-olive transition-colors hover:bg-parchment"
             >
-              EDA Benchmarks
+              Full Analytics
             </Link>
           </div>
         </div>
       </div>
 
-      {/* Dummy Customer Portfolio Table */}
+      {/* Row 3: Contract Analysis + Tenure Analysis */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-lg border border-stoneborder bg-linen p-5 shadow-editorial">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-olive">
+                Contract Type Analysis
+              </h2>
+              <p className="text-xs text-mutedink">
+                Predicted churn vs. retention across Monthly, One year, and Two year contracts
+              </p>
+            </div>
+            <DataSourceBadge variant="demo" />
+          </div>
+          <ContractAnalysisChart contractBreakdown={contract_breakdown} />
+        </div>
+
+        <div className="rounded-lg border border-stoneborder bg-linen p-5 shadow-editorial">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-olive">
+                Tenure Group Analysis
+              </h2>
+              <p className="text-xs text-mutedink">
+                Customer distribution &amp; average predicted churn probability by tenure cohort
+              </p>
+            </div>
+            <DataSourceBadge variant="demo" />
+          </div>
+          <TenureAnalysisChart tenureBreakdown={tenure_breakdown} />
+        </div>
+      </div>
+
+      {/* Row 4: Searchable, Filterable, Sortable, Paginated 150-Customer Table */}
       <PortfolioTable customers={dummy_customers} />
     </div>
   );

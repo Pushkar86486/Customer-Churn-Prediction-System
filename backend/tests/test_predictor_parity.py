@@ -1,5 +1,6 @@
 """Parity and API integration tests verifying exact alignment with app.py and .pkl artifacts."""
 
+import json
 import math
 from pathlib import Path
 import sys
@@ -17,6 +18,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.main import create_app  # noqa: E402
 from app.ml.predictor import ChurnPredictor  # noqa: E402
 from app.schemas.churn import ChurnInput, PredictRequest  # noqa: E402
+from app.services.demo_portfolio import DemoPortfolioService  # noqa: E402
 
 
 def reference_streamlit_predict(raw: dict) -> tuple[int, float]:
@@ -206,6 +208,7 @@ def test_default_screenshot_profile_matches_18_62_percent(predictor: ChurnPredic
     assert result.prediction_label == "No Churn"
     assert result.risk_level == "Low"
     assert result.confidence_pct == 81.38
+    assert result.model_version == "logistic_regression_v1"
 
 
 @pytest.mark.parametrize("profile", TEST_PROFILES)
@@ -261,12 +264,69 @@ def test_risk_thresholds_and_logit_sum(predictor: ChurnPredictor) -> None:
     assert math.isclose(reconstructed_logit, result.logit_score, abs_tol=1e-2)
 
 
+def test_synthetic_150_dataset_validity_and_scoring(predictor: ChurnPredictor) -> None:
+    dataset_path = BACKEND_DIR / "data" / "dummy_customers.json"
+    backup_path = BACKEND_DIR / "data" / "dummy_customers_12_backup.json"
+    assert backup_path.exists()
+    assert len(json.loads(backup_path.read_text(encoding="utf-8"))) == 12
+
+    raw_items = json.loads(dataset_path.read_text(encoding="utf-8"))
+    assert len(raw_items) == 150
+    assert len({item["id"] for item in raw_items}) == 150
+    assert len({item["customer_code"] for item in raw_items}) == 150
+
+    service = DemoPortfolioService(BACKEND_DIR / "data")
+    scored = service.get_scored_dummy_customers(predictor)
+    assert len(scored) == 150
+
+    for rec in scored:
+        assert 0.0 <= rec.churn_probability <= 1.0
+        assert 0.0 <= rec.stay_probability <= 1.0
+        assert math.isclose(
+            rec.churn_probability + rec.stay_probability, 1.0, abs_tol=1e-5
+        )
+        assert rec.predicted_churn == (rec.churn_probability >= 0.5)
+        assert rec.prediction_label == ("Churn" if rec.predicted_churn else "No Churn")
+        assert rec.risk_level == ChurnPredictor.classify_risk(rec.churn_probability)
+        if rec.input_data.phone_service == "No":
+            assert rec.input_data.multiple_lines == "No"
+        if rec.input_data.internet_service == "No":
+            assert rec.input_data.online_security == "No"
+            assert rec.input_data.tech_support == "No"
+
+    # Mutating a returned record must not corrupt the cached portfolio
+    original_name = scored[0].customer_name
+    scored[0].customer_name = "MUTATED"
+    fresh = service.get_scored_dummy_customers(predictor)
+    assert fresh[0].customer_name == original_name
+
+
+def test_cache_invalidation_on_file_change(
+    tmp_path: Path, predictor: ChurnPredictor
+) -> None:
+    src = (BACKEND_DIR / "data" / "dummy_customers_12_backup.json").read_text(
+        encoding="utf-8"
+    )
+    temp_json = tmp_path / "dummy_customers.json"
+    temp_json.write_text(src, encoding="utf-8")
+
+    service = DemoPortfolioService(tmp_path)
+    first = service.get_scored_dummy_customers(predictor)
+    assert len(first) == 12
+
+    items = json.loads(src)
+    temp_json.write_text(json.dumps(items[:5]), encoding="utf-8")
+    second = service.get_scored_dummy_customers(predictor)
+    assert len(second) == 5
+
+
 def test_api_endpoints_integration() -> None:
     app = create_app()
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
         assert health.json()["model_loaded"] is True
+        assert health.json()["model_version"] == "logistic_regression_v1"
         assert health.json()["num_features"] == 22
 
         model_info = client.get("/api/v1/model-info")
@@ -279,6 +339,7 @@ def test_api_endpoints_integration() -> None:
         assert body["churn_probability_pct"] == 18.62
         assert body["predicted_churn"] is False
         assert body["risk_level"] == "Low"
+        assert body["model_version"] == "logistic_regression_v1"
 
         invalid = dict(TEST_PROFILES[0])
         invalid["contract"] = "Month-to-month"
@@ -287,8 +348,29 @@ def test_api_endpoints_integration() -> None:
 
         dash = client.get("/api/v1/dashboard")
         assert dash.status_code == 200
-        assert len(dash.json()["dummy_customers"]) == 12
+        dash_json = dash.json()
+        assert len(dash_json["dummy_customers"]) == 150
+        assert dash_json["summary"]["total_portfolio_customers"] == 150
+        assert (
+            dash_json["summary"]["low_risk_count"]
+            + dash_json["summary"]["medium_risk_count"]
+            + dash_json["summary"]["high_risk_count"]
+            == 150
+        )
+        assert sum(item["total"] for item in dash_json["contract_breakdown"]) == 150
+        assert sum(item["total"] for item in dash_json["tenure_breakdown"]) == 150
 
         analytics = client.get("/api/v1/analytics")
         assert analytics.status_code == 200
-        assert analytics.json()["eda_baseline"]["total_customers"] == 7043
+        ana_json = analytics.json()
+        assert ana_json["eda_baseline"]["total_customers"] == 7043
+        assert ana_json["eda_baseline"]["overall_churn_rate_pct"] == 26.54
+        assert ana_json["model_comparison"][0]["accuracy_pct"] == 79.42
+        pb = ana_json["portfolio_breakdown"]
+        assert pb["total_customers"] == 150
+        assert sum(item["total"] for item in pb["by_risk_level"]) == 150
+        assert sum(item["total"] for item in pb["by_contract"]) == 150
+        assert sum(item["total"] for item in pb["by_tenure_group"]) == 150
+        assert sum(item["total"] for item in pb["by_internet_service"]) == 150
+        assert sum(item["total"] for item in pb["by_payment_method"]) == 150
+        assert len(pb["charges_vs_probability"]) == 150

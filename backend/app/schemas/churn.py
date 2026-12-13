@@ -108,7 +108,7 @@ class PredictionResult(BaseModel):
 
 
 class DashboardCustomerRecord(BaseModel):
-    """Realistic dummy customer record scored live by the trained Logistic Regression model."""
+    """Realistic synthetic customer record scored live by the trained Logistic Regression model."""
 
     id: str
     customer_code: str
@@ -116,12 +116,22 @@ class DashboardCustomerRecord(BaseModel):
     segment: str
     input_data: ChurnInput
     churn_probability: float
+    stay_probability: float
     churn_probability_pct: float
     predicted_churn: bool
     prediction_label: Literal["Churn", "No Churn"]
     confidence_pct: float
     risk_level: RiskLevelType
     data_source: Literal["dummy_portfolio_scored_by_ml"] = "dummy_portfolio_scored_by_ml"
+
+
+class BreakdownItem(BaseModel):
+    label: str
+    total: int
+    share_pct: float = 0.0
+    churn_count: int
+    churn_rate_pct: float
+    avg_probability_pct: float
 
 
 class DashboardSummary(BaseModel):
@@ -137,15 +147,9 @@ class DashboardSummary(BaseModel):
 class DashboardResponse(BaseModel):
     summary: DashboardSummary
     model_info: dict
+    contract_breakdown: List[BreakdownItem]
+    tenure_breakdown: List[BreakdownItem]
     dummy_customers: List[DashboardCustomerRecord]
-
-
-class BreakdownItem(BaseModel):
-    label: str
-    total: int
-    churn_count: int
-    churn_rate_pct: float
-    avg_probability_pct: float
 
 
 class AnalyticsResponse(BaseModel):

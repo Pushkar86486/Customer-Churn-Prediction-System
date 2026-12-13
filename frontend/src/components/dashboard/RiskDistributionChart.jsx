@@ -31,6 +31,14 @@ export function RiskDistributionChart({ summary }) {
     color: item.color,
   }));
 
+  if (!summary || summary.total_portfolio_customers === 0) {
+    return (
+      <div className="flex h-60 items-center justify-center text-xs text-mutedink">
+        No portfolio risk data available.
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="h-60 w-full">
@@ -73,7 +81,6 @@ export function RiskDistributionChart({ summary }) {
         </ResponsiveContainer>
       </div>
 
-      {/* Editorial Legend & Tier Breakdown */}
       <div className="grid grid-cols-3 gap-3 border-t border-stoneborder pt-3.5">
         {data.map((item) => (
           <div key={item.name} className="flex items-center gap-2.5 text-xs">
